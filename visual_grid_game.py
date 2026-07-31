@@ -10,6 +10,7 @@ class VisualGridHuntGame:
         self.width = width
         self.height = height
         self.agent_pos = [0, 0]
+        self.agent_dir = 'Up'
 
         if custom_walls is not None:
             self.walls = set(custom_walls)
@@ -46,15 +47,28 @@ class VisualGridHuntGame:
         self.collision = False
 
     def get_percept(self) -> dict:
+        x, y = self.agent_pos
+        if self.agent_dir == 'Up':
+            adj_pos = (x, y + 1)
+        elif self.agent_dir == 'Down':
+            adj_pos = (x, y - 1)
+        elif self.agent_dir == 'Left':
+            adj_pos = (x - 1, y)
+        elif self.agent_dir == 'Right':
+            adj_pos = (x + 1, y)
+        else:
+            adj_pos = (x, y)
+
+        wall_ahead = (
+            adj_pos in self.walls or
+            adj_pos[0] < 0 or adj_pos[0] >= self.width or
+            adj_pos[1] < 0 or adj_pos[1] >= self.height
+        )
+        food_here = tuple(self.agent_pos) in self.food_positions
+
         return {
-            'agent_pos': list(self.agent_pos),
-            'opponent_positions': [list(op) for op in self.opponents],
-            'smells_food': tuple(self.agent_pos) in self.food_positions,
-            'hit_wall': tuple(self.agent_pos) in self.walls,
-            'collision': self.collision,
-            'score': self.score,
-            'remaining_food': len(self.food_positions),
-            'smells_toxin': tuple(self.agent_pos) in self.toxic_traps
+            'wall_ahead': wall_ahead,
+            'food_here': food_here
         }
 
     def execute_action(self, action: str):
@@ -63,12 +77,16 @@ class VisualGridHuntGame:
 
         if action == 'Up':
             new_pos[1] = min(self.height - 1, new_pos[1] + 1)
+            self.agent_dir = 'Up'
         elif action == 'Down':
             new_pos[1] = max(0, new_pos[1] - 1)
+            self.agent_dir = 'Down'
         elif action == 'Left':
             new_pos[0] = max(0, new_pos[0] - 1)
+            self.agent_dir = 'Left'
         elif action == 'Right':
             new_pos[0] = min(self.width - 1, new_pos[0] + 1)
+            self.agent_dir = 'Right'
 
         if tuple(new_pos) in self.walls:
             self.score -= 5
@@ -177,10 +195,13 @@ class GridGameGUI:
 
     def run_loop(self):
         self.btn.config(state="disabled")
+        from agent import ModelBasedAgent
+        self.agent = ModelBasedAgent()
 
         def step():
             if not self.env.is_done():
-                action = random.choice(['Up', 'Down', 'Left', 'Right'])
+                percept = self.env.get_percept()
+                action = self.agent.sense_and_act(percept)
                 self.env.execute_action(action)
 
                 self.draw_grid()
