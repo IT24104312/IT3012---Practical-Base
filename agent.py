@@ -1,5 +1,7 @@
 # agent.py
 import random
+from collections import deque
+import heapq
 
 class GreedyGridAgent:
     """A simple agent that tries to move around systematically to clear the grid."""
@@ -119,7 +121,174 @@ class ModelBasedAgent:
 
 
 class SearchAgent:
-    """A placeholder for the Search Agent to satisfy import and initial tests."""
+    """A search agent that can use BFS, DFS, and UCS to find paths on a grid."""
+
+    def __init__(self):
+        self.plan = []
+        self.active_algo = 'BFS'
+        self.x = 0
+        self.y = 0
+
+    def sense_and_act(self, percept: dict) -> str:
+        if 'agent_pos' in percept:
+            self.x, self.y = percept['agent_pos']
+
+        if not self.plan:
+            current_pos = (self.x, self.y)
+            food_list = percept.get('all_food', [])
+            
+            if not food_list:
+                return 'Up'
+                
+            closest_food = min(
+                food_list,
+                key=lambda f: abs(f[0] - current_pos[0]) + abs(f[1] - current_pos[1])
+            )
+            
+            walls = percept.get('walls', [])
+            grid_size = percept.get('grid_size', (10, 10))
+            
+            if self.active_algo == 'BFS':
+                self.plan = self.bfs_search(current_pos, closest_food, walls, grid_size)
+            elif self.active_algo == 'DFS':
+                self.plan = self.dfs_search(current_pos, closest_food, walls, grid_size)
+            elif self.active_algo == 'UCS':
+                self.plan = self.ucs_search(current_pos, closest_food, walls, grid_size)
+            else:
+                self.plan = []
+                
+        if not self.plan:
+            return 'Up'
+            
+        action = self.plan.pop(0)
+        
+        if action == 'Up':
+            self.y += 1
+        elif action == 'Down':
+            self.y -= 1
+        elif action == 'Left':
+            self.x -= 1
+        elif action == 'Right':
+            self.x += 1
+            
+        return action
 
     def bfs_search(self, start, goal, walls, grid_size):
+        start = tuple(start)
+        goal = tuple(goal)
+        if start == goal:
+            return []
+        
+        walls_set = {tuple(w) for w in walls}
+        width, height = grid_size
+        
+        frontier = deque([(start, [])])
+        reached = {start}
+        
+        actions = ['Up', 'Down', 'Left', 'Right']
+        action_offsets = {
+            'Up': (0, 1),
+            'Down': (0, -1),
+            'Left': (-1, 0),
+            'Right': (1, 0)
+        }
+        
+        while frontier:
+            state, path = frontier.popleft()
+            
+            if state == goal:
+                return path
+                
+            for action in actions:
+                dx, dy = action_offsets[action]
+                next_state = (state[0] + dx, state[1] + dy)
+                
+                if 0 <= next_state[0] < width and 0 <= next_state[1] < height:
+                    if next_state not in walls_set and next_state not in reached:
+                        if next_state == goal:
+                            return path + [action]
+                        reached.add(next_state)
+                        frontier.append((next_state, path + [action]))
+                        
+        return []
+
+    def dfs_search(self, start, goal, walls, grid_size):
+        start = tuple(start)
+        goal = tuple(goal)
+        if start == goal:
+            return []
+            
+        walls_set = {tuple(w) for w in walls}
+        width, height = grid_size
+        
+        frontier = [(start, [])]
+        reached = set()
+        
+        actions = ['Up', 'Down', 'Left', 'Right']
+        action_offsets = {
+            'Up': (0, 1),
+            'Down': (0, -1),
+            'Left': (-1, 0),
+            'Right': (1, 0)
+        }
+        
+        while frontier:
+            state, path = frontier.pop()
+            
+            if state == goal:
+                return path
+                
+            if state not in reached:
+                reached.add(state)
+                for action in actions:
+                    dx, dy = action_offsets[action]
+                    next_state = (state[0] + dx, state[1] + dy)
+                    
+                    if 0 <= next_state[0] < width and 0 <= next_state[1] < height:
+                        if next_state not in walls_set and next_state not in reached:
+                            frontier.append((next_state, path + [action]))
+                            
+        return []
+
+    def ucs_search(self, start, goal, walls, grid_size):
+        start = tuple(start)
+        goal = tuple(goal)
+        if start == goal:
+            return []
+            
+        walls_set = {tuple(w) for w in walls}
+        width, height = grid_size
+        
+        pq = []
+        heapq.heappush(pq, (0, start, []))
+        reached = {start: 0}
+        
+        actions = ['Up', 'Down', 'Left', 'Right']
+        action_offsets = {
+            'Up': (0, 1),
+            'Down': (0, -1),
+            'Left': (-1, 0),
+            'Right': (1, 0)
+        }
+        
+        while pq:
+            cost, state, path = heapq.heappop(pq)
+            
+            if state == goal:
+                return path
+                
+            if cost > reached.get(state, float('inf')):
+                continue
+                
+            for action in actions:
+                dx, dy = action_offsets[action]
+                next_state = (state[0] + dx, state[1] + dy)
+                
+                if 0 <= next_state[0] < width and 0 <= next_state[1] < height:
+                    if next_state not in walls_set:
+                        next_cost = cost + 1
+                        if next_cost < reached.get(next_state, float('inf')):
+                            reached[next_state] = next_cost
+                            heapq.heappush(pq, (next_cost, next_state, path + [action]))
+                            
         return []
