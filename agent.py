@@ -2,6 +2,7 @@
 import random
 from collections import deque
 import heapq
+import math
 
 class GreedyGridAgent:
     """A simple agent that tries to move around systematically to clear the grid."""
@@ -129,6 +130,12 @@ class SearchAgent:
         self.x = 0
         self.y = 0
 
+    def manhattan_distance(self, pos, goal):
+        return int(abs(pos[0] - goal[0]) + abs(pos[1] - goal[1]))
+
+    def euclidean_distance(self, pos, goal):
+        return math.sqrt((pos[0] - goal[0])**2 + (pos[1] - goal[1])**2)
+
     def sense_and_act(self, percept: dict) -> str:
         if 'agent_pos' in percept:
             self.x, self.y = percept['agent_pos']
@@ -154,6 +161,8 @@ class SearchAgent:
                 self.plan = self.dfs_search(current_pos, closest_food, walls, grid_size)
             elif self.active_algo == 'UCS':
                 self.plan = self.ucs_search(current_pos, closest_food, walls, grid_size)
+            elif self.active_algo == 'AStar':
+                self.plan = self.astar_search(current_pos, closest_food, walls, grid_size, 'manhattan')
             else:
                 self.plan = []
                 
@@ -172,6 +181,59 @@ class SearchAgent:
             self.x += 1
             
         return action
+
+    def astar_search(self, start_pos, goal_pos, walls, grid_size, heuristic_type='manhattan'):
+        start_pos = tuple(start_pos)
+        goal_pos = tuple(goal_pos)
+        if start_pos == goal_pos:
+            return []
+            
+        walls_set = {tuple(w) for w in walls}
+        width, height = grid_size
+        
+        pq = []
+        reached_states = set()
+        
+        def get_h(pos):
+            if heuristic_type == 'manhattan':
+                return self.manhattan_distance(pos, goal_pos)
+            else:
+                return self.euclidean_distance(pos, goal_pos)
+                
+        h_start = get_h(start_pos)
+        heapq.heappush(pq, (h_start, 0, start_pos, []))
+        
+        actions = ['Up', 'Down', 'Left', 'Right']
+        action_offsets = {
+            'Up': (0, 1),
+            'Down': (0, -1),
+            'Left': (-1, 0),
+            'Right': (1, 0)
+        }
+        
+        while pq:
+            f_cost, g_cost, current_pos, path_taken = heapq.heappop(pq)
+            
+            if current_pos == goal_pos:
+                return path_taken
+                
+            if current_pos in reached_states:
+                continue
+                
+            reached_states.add(current_pos)
+            
+            for action in actions:
+                dx, dy = action_offsets[action]
+                neighbor = (current_pos[0] + dx, current_pos[1] + dy)
+                
+                if 0 <= neighbor[0] < width and 0 <= neighbor[1] < height:
+                    if neighbor not in walls_set and neighbor not in reached_states:
+                        g_new = g_cost + 1
+                        h_new = get_h(neighbor)
+                        f_new = g_new + h_new
+                        heapq.heappush(pq, (f_new, g_new, neighbor, path_taken + [action]))
+                        
+        return []
 
     def bfs_search(self, start, goal, walls, grid_size):
         start = tuple(start)
@@ -292,3 +354,16 @@ class SearchAgent:
                             heapq.heappush(pq, (next_cost, next_state, path + [action]))
                             
         return []
+
+if __name__ == "__main__":
+    agent = SearchAgent()
+    start = (0, 0)
+    goal = (3, 4)
+    print("Manhattan:", agent.manhattan_distance(start, goal))
+    print("Euclidean:", agent.euclidean_distance(start, goal))
+    
+    # Test A* search
+    walls = [(1, 1), (2, 2)]
+    grid_size = (5, 5)
+    path = agent.astar_search(start, goal, walls, grid_size, 'manhattan')
+    print("A* Path:", path)
