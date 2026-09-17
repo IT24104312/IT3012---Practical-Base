@@ -3,6 +3,7 @@ import random
 from collections import deque
 import heapq
 import math
+from logic_engine import KnowledgeBase
 
 class GreedyGridAgent:
     """A simple agent that tries to move around systematically to clear the grid."""
@@ -122,13 +123,18 @@ class ModelBasedAgent:
 
 
 class SearchAgent:
-    """A search agent that can use BFS, DFS, and UCS to find paths on a grid."""
+    """A search agent that can use BFS, DFS, UCS, and A* with KnowledgeBase feasibility checks to find paths on a grid."""
 
     def __init__(self):
         self.plan = []
         self.active_algo = 'BFS'
         self.x = 0
         self.y = 0
+        self.kb = KnowledgeBase()
+        # Rule 1: TargetVisible ∧ HasDust ⇒ SafeToEngage
+        self.kb.tell_rule(['TargetVisible', 'HasDust'], 'SafeToEngage')
+        # Rule 2: SafeToEngage ∧ BloodseekerMissing ⇒ Retreat
+        self.kb.tell_rule(['SafeToEngage', 'BloodseekerMissing'], 'Retreat')
 
     def manhattan_distance(self, pos, goal):
         return int(abs(pos[0] - goal[0]) + abs(pos[1] - goal[1]))
@@ -162,7 +168,8 @@ class SearchAgent:
             elif self.active_algo == 'UCS':
                 self.plan = self.ucs_search(current_pos, closest_food, walls, grid_size)
             elif self.active_algo == 'AStar':
-                self.plan = self.astar_search(current_pos, closest_food, walls, grid_size, 'manhattan')
+                tile_percepts = percept.get('tile_percepts', {})
+                self.plan = self.astar_search(current_pos, closest_food, walls, grid_size, 'manhattan', tile_percepts=tile_percepts)
             else:
                 self.plan = []
                 
@@ -182,7 +189,11 @@ class SearchAgent:
             
         return action
 
-    def astar_search(self, start_pos, goal_pos, walls, grid_size, heuristic_type='manhattan'):
+    def astar_search(self, start_pos, goal_pos, walls, grid_size, heuristic_type='manhattan', tile_percepts=None):
+        if isinstance(heuristic_type, dict) and tile_percepts is None:
+            tile_percepts = heuristic_type
+            heuristic_type = 'manhattan'
+
         start_pos = tuple(start_pos)
         goal_pos = tuple(goal_pos)
         if start_pos == goal_pos:
@@ -228,12 +239,29 @@ class SearchAgent:
                 
                 if 0 <= neighbor[0] < width and 0 <= neighbor[1] < height:
                     if neighbor not in walls_set and neighbor not in reached_states:
+                        # Logic Engine Feasibility Check
+                        self.kb.clear_facts()
+                        if tile_percepts:
+                            facts = tile_percepts.get(neighbor, [])
+                            if isinstance(facts, dict):
+                                for fact_name, is_present in facts.items():
+                                    if is_present:
+                                        self.kb.tell_fact(fact_name)
+                            elif isinstance(facts, (list, set, tuple)):
+                                for fact in facts:
+                                    self.kb.tell_fact(fact)
+
+                        self.kb.forward_chain()
+                        if 'Retreat' in self.kb.facts:
+                            continue  # Infeasible tile, skip adding to open list
+
                         g_new = g_cost + 1
                         h_new = get_h(neighbor)
                         f_new = g_new + h_new
                         heapq.heappush(pq, (f_new, g_new, neighbor, path_taken + [action]))
                         
         return []
+
 
     def bfs_search(self, start, goal, walls, grid_size):
         start = tuple(start)
@@ -355,6 +383,9 @@ class SearchAgent:
                             
         return []
 
+# Alias for Drow Ranger agent
+DrowRangerAgent = SearchAgent
+
 if __name__ == "__main__":
     agent = SearchAgent()
     start = (0, 0)
@@ -366,4 +397,4 @@ if __name__ == "__main__":
     walls = [(1, 1), (2, 2)]
     grid_size = (5, 5)
     path = agent.astar_search(start, goal, walls, grid_size, 'manhattan')
-    print("A* Path:", path)
+    print("A* Path:", path)
